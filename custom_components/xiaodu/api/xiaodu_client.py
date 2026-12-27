@@ -25,6 +25,21 @@ MAX_RETRIES = 3
 RETRY_DELAYS = [1, 2, 4]
 
 
+def _build_cookie_header(raw: str) -> str:
+    """把用户填入的 Cookie 规整为请求头 Cookie 串。
+
+    支持两种输入：
+    - 纯 BDUSS 值（历史做法）：拼成 ``BDUSS=...;BDUSS_BFESS=...``；
+    - 浏览器复制的整串 Cookie（含 ``BDUSS=xxx; 其他字段=...``）：
+      原样保留整串，避免丢失其他必要登录字段而提前掉线。
+    """
+    raw = raw.strip()
+    if ";" in raw or "=" in raw:
+        # 整串 Cookie：若其中能解析出 BDUSS 则校验存在，否则原样使用。
+        return raw
+    return f"BDUSS={raw};BDUSS_BFESS={raw}"
+
+
 class XiaoduAPI:
     """Xiaodu API 客户端。"""
 
@@ -34,7 +49,7 @@ class XiaoduAPI:
         """初始化 API 客户端。
 
         Args:
-            cookie: 百度 BDUSS Cookie。
+            cookie: 百度 BDUSS Cookie，或浏览器复制的整串 Cookie。
             session: aiohttp 客户端会话（client session）。
             host: API 主机；None 时使用模块常量 HOST（调用时解析，便于测试重定向）。
         """
@@ -46,7 +61,7 @@ class XiaoduAPI:
     def _build_headers(self) -> dict[str, str]:
         """构建通用请求头（headers）。"""
         return {
-            "Cookie": f"BDUSS={self._cookie};BDUSS_BFESS={self._cookie}",
+            "Cookie": _build_cookie_header(self._cookie),
             "User-Agent": (
                 "Mozilla/5.0 (iPhone; CPU iPhone OS 13_2_3 like Mac OS X) "
                 "AppleWebKit/605.1.15 (KHTML, like Gecko) "

@@ -111,9 +111,20 @@
             "init": {
                 "title": "Xiaodu 选项",
                 "menu_options": {
+                    "devices": "选择要导入的设备",
                     "room_mapping": "修改房间映射",
                     "bemfa": "修改巴法云配置",
                     "reauth": "重新认证"
+                }
+            },
+            "devices": {
+                "title": "选择要导入的设备",
+                "description": "仅勾选的设备会接入 Home Assistant；未勾选的设备仍保留在小度云端，但不在此导入。",
+                "data": {
+                    "device_ids": "设备"
+                },
+                "data_description": {
+                    "device_ids": "选择一个或多个要添加到 Home Assistant 的设备"
                 }
             },
             "room_mapping": {

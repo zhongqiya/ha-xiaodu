@@ -32,6 +32,7 @@ from .const import (
     CONF_HOUSE_ID,
     CONF_HOUSE_NAME,
     CONF_ROOM_MAPPING,
+    CONF_SELECTED_IDS,
     DOMAIN,
     ORIG_LABEL,
 )
@@ -41,6 +42,7 @@ from .room_mapping import RoomMapper
 
 if TYPE_CHECKING:
     from .api.xiaodu_types import Device
+    from .coordinator import XiaoduCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -368,6 +370,7 @@ class XiaoduConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 CONF_HOUSE_NAME: self._house_name,
                 "devices": serialized_devices,
                 "appliance_types": appliance_types_list,
+                CONF_SELECTED_IDS: [d.appliance_id for d in self._devices],
             },
             options=options,
             # 不传 description → HA 前端自动 fallback 到 strings.json 的
@@ -464,7 +467,71 @@ class XiaoduOptionsFlow(config_entries.OptionsFlow):
         """处理选项（options）的初始步骤。"""
         return self.async_show_menu(
             step_id="init",
-            menu_options=["room_mapping", "bemfa", "reauth"],
+            menu_options=["devices", "room_mapping", "bemfa", "reauth"],
+        )
+
+    async def async_step_devices(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        """选择要接入 Home Assistant 的设备（白名单）。"""
+        errors: dict[str, str] = {}
+        coordinator = cast("XiaoduCoordinator", self.config_entry.runtime_data)
+
+        try:
+            all_devices = await coordinator.api_client.get_device_list(
+                self.config_entry.data.get(CONF_HOUSE_ID, "")
+            )
+        except XiaoduAuthError:
+            errors["base"] = "auth_failed"
+            all_devices = []
+        except (XiaoduApiError, XiaoduNetworkError):
+            errors["base"] = "cannot_connect"
+            all_devices = []
+
+        if user_input is not None and not errors:
+            selected = user_input.get("device_ids", [])
+            if not selected:
+                errors["base"] = "no_devices"
+            else:
+                self.hass.config_entries.async_update_entry(
+                    self.config_entry,
+                    data={
+                        **self.config_entry.data,
+                        CONF_SELECTED_IDS: list(selected),
+                    },
+                )
+                return self.async_create_entry(
+                    title="", data=dict(self.config_entry.options)
+                )
+
+        current = coordinator.selected_ids
+        if current is None:
+            default_ids = [d.appliance_id for d in all_devices]
+        else:
+            all_ids = {d.appliance_id for d in all_devices}
+            default_ids = [i for i in current if i in all_ids]
+
+        options = [
+            SelectOptionDict(
+                value=d.appliance_id,
+                label=XiaoduConfigFlow._device_label(d),
+            )
+            for d in all_devices
+        ]
+        return self.async_show_form(
+            step_id="devices",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional("device_ids", default=default_ids): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options,
+                            mode=SelectSelectorMode.LIST,
+                            multiple=True,
+                        )
+                    )
+                }
+            ),
+            errors=errors,
         )
 
     async def async_step_room_mapping(

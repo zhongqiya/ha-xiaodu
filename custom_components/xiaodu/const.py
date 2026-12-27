@@ -26,10 +26,15 @@ CONF_COOKIE = "cookie"
 CONF_HOUSE_ID = "house_id"
 CONF_HOUSE_NAME = "house_name"
 CONF_ROOM_MAPPING = "room_mapping"
+CONF_SELECTED_IDS = "selected_device_ids"
 CONF_BEMFA_UID = "bemfa_uid"
 CONF_BEMFA_SECRET_ID = "bemfa_secret_id"  # noqa: S105 - config key name
 CONF_BEMFA_SECRET_KEY = "bemfa_secret_key"  # noqa: S105 - config key name
 CONF_BEMFA_ENABLED = "bemfa_enabled"
+
+# 连续认证失败达到该次数才触发重新认证；单次/偶发失败先按网络错误容错，
+# 避免风控或瞬时抖动把用户误踢到重认证页面。
+AUTH_FAIL_THRESHOLD = 2
 
 # 设备类型编码映射：xiaodu_type -> bemfa_topic_suffix（巴法云主题后缀）
 DEVICE_TYPE_SUFFIX_MAP: dict[str, str] = {

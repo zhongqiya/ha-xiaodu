@@ -12,7 +12,13 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api.exceptions import XiaoduApiError, XiaoduAuthError, XiaoduNetworkError
 from .api.xiaodu_types import Command, Device
-from .const import CONF_ROOM_MAPPING, DOMAIN, SCAN_INTERVAL
+from .const import (
+    AUTH_FAIL_THRESHOLD,
+    CONF_ROOM_MAPPING,
+    CONF_SELECTED_IDS,
+    DOMAIN,
+    SCAN_INTERVAL,
+)
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -57,6 +63,15 @@ class XiaoduCoordinator(DataUpdateCoordinator[dict[str, Device]]):
         self._last_manual_refresh = 0.0
         self._background_tasks: set[asyncio.Task[None]] = set()
 
+        # 设备白名单：None 表示未配置（兼容老条目），不过滤、全量接入；
+        # 配置后仅接入列表内的 appliance_id。
+        selected = config_entry.data.get(CONF_SELECTED_IDS)
+        self._selected_ids: set[str] | None = (
+            set(selected) if selected else None
+        )
+        # 连续认证失败计数：达到阈值才触发重新认证，单次失败先容错。
+        self._auth_fail_count = 0
+
     async def _async_setup(self) -> None:
         """设置协调器（在首次刷新时调用一次）。"""
 
@@ -79,18 +94,35 @@ class XiaoduCoordinator(DataUpdateCoordinator[dict[str, Device]]):
 
         # API 调用的重试逻辑
         last_error: Exception | None = None
+        devices: list[Device] = []
         for attempt in range(MAX_RETRIES):
             try:
                 devices = await self.api_client.get_device_list(self._house_id)
+                self._auth_fail_count = 0
                 break
             except XiaoduAuthError as err:
-                raise ConfigEntryAuthFailed from err
+                self._auth_fail_count += 1
+                if self._auth_fail_count >= AUTH_FAIL_THRESHOLD:
+                    raise ConfigEntryAuthFailed from err
+                # 未达阈值：按瞬时错误容错，继续重试，避免风控/抖动误触发重认证。
+                last_error = err
+                _LOGGER.warning(
+                    "Auth failure %d/%d, retrying...",
+                    self._auth_fail_count,
+                    AUTH_FAIL_THRESHOLD,
+                )
+                if attempt < MAX_RETRIES - 1:
+                    await asyncio.sleep(RETRY_DELAYS[attempt])
             except (XiaoduApiError, XiaoduNetworkError) as err:
                 last_error = err
                 if attempt < MAX_RETRIES - 1:
                     await asyncio.sleep(RETRY_DELAYS[attempt])
         else:
             raise UpdateFailed(f"Failed after {MAX_RETRIES} attempts: {last_error}")
+
+        # 按白名单过滤：配置后仅保留选中的设备；未配置（None）时全量接入。
+        if self._selected_ids is not None:
+            devices = [d for d in devices if d.appliance_id in self._selected_ids]
 
         new_data = {d.appliance_id: d for d in devices}
 
@@ -323,6 +355,11 @@ class XiaoduCoordinator(DataUpdateCoordinator[dict[str, Device]]):
     def devices(self) -> dict[str, Device]:
         """返回当前的设备数据。"""
         return self.data or {}
+
+    @property
+    def selected_ids(self) -> set[str] | None:
+        """返回设备白名单；None 表示未配置（全量接入）。"""
+        return self._selected_ids
 
     async def async_cancel_background_tasks(self) -> None:
         """取消延迟刷新等后台任务（卸载时调用）。"""

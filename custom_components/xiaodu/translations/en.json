@@ -111,9 +111,20 @@
             "init": {
                 "title": "Xiaodu Options",
                 "menu_options": {
+                    "devices": "Select Devices to Import",
                     "room_mapping": "Modify Room Mapping",
                     "bemfa": "Modify Bemfa Configuration",
                     "reauth": "Re-authenticate"
+                }
+            },
+            "devices": {
+                "title": "Select Devices to Import",
+                "description": "Only the checked devices are added to Home Assistant. Unchecked devices stay in the Xiaodu cloud but are not imported here.",
+                "data": {
+                    "device_ids": "Devices"
+                },
+                "data_description": {
+                    "device_ids": "Select one or more devices to add to Home Assistant"
                 }
             },
             "room_mapping": {
